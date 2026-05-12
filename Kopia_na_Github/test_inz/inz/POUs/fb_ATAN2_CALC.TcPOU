@@ -1,0 +1,51 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="fb_ATAN2_CALC" Id="{fbc2a062-74a5-4a6e-8423-e94cb8d98c97}" SpecialFunc="None">
+    <Declaration><![CDATA[(*****************************************************************************************************************************)
+(*													fb_ATAN2_CALC v1.0														 	*)
+(*													  10.11.2025															 	*)
+(*  Blok funkcyjny zwraca pełny kąt w poprawnym zakresie radianów																*)
+(*  Autor: Bartosz Haratym	 																								 	*)
+(*___________________________________________________________________________________________________________________________	*)
+
+FUNCTION_BLOCK fb_ATAN2_CALC
+VAR_INPUT
+	x		: LREAL;
+	y		: LREAL;
+END_VAR
+VAR_OUTPUT
+	rRESULT : LREAL;
+END_VAR
+VAR
+	res		: LREAL;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF x > 0.0 THEN
+    res := ATAN(y / x);
+ELSIF x < 0.0 THEN
+    IF y >= 0.0 THEN
+        res := ATAN(y / x) + PI;   (* II kwadrant *)
+    ELSE
+        res := ATAN(y / x) - PI;   (* III kwadrant *)
+    END_IF
+ELSE (* x = 0 *)
+    IF y > 0.0 THEN
+        res := PI / 2.0;
+    ELSIF y < 0.0 THEN
+        res := -PI / 2.0;
+    ELSE
+        res := 0.0;  (* y=0,x=0 - nieokreślone; zwracamy 0.0 lub inny konwencjonalny value *)
+    END_IF
+END_IF
+
+rRESULT := res;]]></ST>
+    </Implementation>
+    <LineIds Name="fb_ATAN2_CALC">
+      <LineId Id="17" Count="15" />
+      <LineId Id="9" Count="0" />
+      <LineId Id="34" Count="0" />
+      <LineId Id="33" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>
