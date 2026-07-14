@@ -1,0 +1,270 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="fb_Sydney" Id="{36370bf0-6385-4312-aafb-93d2cd470f89}" SpecialFunc="None">
+    <Declaration><![CDATA[(*****************************************************************************************************************************)
+(*													fb_Sydney v1.0														 	*)
+(*													  14.01.2026															 	*)
+(*  Blok funkcyjny oblicza wartość elewacji słońca oraz azymutu słońca na podstawie współrzędnych geograficznych dla Sydney. *)
+(*  Datę oraz godzine pobiera przy pomocy bloku funkcyjnego ntGetTime. Algorytm został najpierw zaimplementowany 			 	*)
+(*  oraz przetestowany w języku C, a następnie zaimplementowany do języka ST. 			 									 	*)
+(*  Wartości wAz oraz wEl różnią się o ok 0.4% względem wartości referencyjnej ze strony https://www.suncalc.org/	 		 	*)
+(*  Algorytm został zainspirowany programem dr. Joe Michalsky’ego i dr. Lee Harrisona								 		 	*)
+(*  https://gist.github.com/dabasler/298cd9da1c4c7675e9c7a91073e23009 														 	*)
+(*  Autor: Bartosz Haratym	 																								 	*)
+(*___________________________________________________________________________________________________________________________	*)
+
+
+FUNCTION_BLOCK fb_Sydney
+VAR_INPUT
+END_VAR
+VAR_OUTPUT
+END_VAR
+VAR
+	ntGetTime: NT_GetTime;
+	stTime : TIMESTRUCT;	
+	fb_ATAN2_CALC : fb_ATAN2_CALC;
+	
+	// Dane do I.
+	wYear		: WORD;
+	wMonth		: WORD;
+	wDay		: WORD;
+	wHour		: WORD;
+	wMinute		: WORD;
+	wSecond		: WORD;
+	
+	wJD			: LREAL;	// <- JulianDay (dzień Juliański, potrzebne do algorytmu)
+	
+	wWeekday	: WORD;
+	
+	//DANE DO II. (OBLICZANIA PIERWSZEJ NIEDZIELI KWIETNIA I PAŹDZIERNIKA)
+	nQ:		INT;	// dzień
+	nM:		INT;	// miesiąc
+	nK:		INT;	// rok stulecia
+	nJ:		INT;	// stulecie
+	nH:		INT;	
+	nVar: 	INT;	// case	
+	nFirstSundayOfApril: INT;
+	nFirstSundayOfOctober: INT;
+	bEnd: BOOL;
+	
+	//DANE DO III.
+	bSummerOrWinter:	BOOL;		// Lato = TRUE; Zima = FALSE;
+	wd				:	LREAL;
+	ww				:	LREAL;
+	we				:	LREAL;
+	wM				:	LREAL;
+	wL				:	LREAL;
+	wOblecl			:	LREAL;
+	wE_1			:	LREAL;
+	wx				:	LREAL;
+	wy				:	LREAL;
+	wr				:	LREAL;
+	wv				:	LREAL;
+	wLon			:	LREAL;
+	wXeclip			:	LREAL;
+	wYeclip			:	LREAL;
+	wZeclip			:	LREAL;
+	wXequat			:	LREAL;
+	wYequat			:	LREAL;
+	wZequat			:	LREAL;
+	wRa				:	LREAL;
+	wDelta			:	LREAL;
+	
+	wAlt			: LREAL := 0.1;			// altitude w km
+	wUTH			: LREAL;
+	wGMST0			: LREAL;
+	wSIDTIME		: LREAL;
+	wLongitude		: LREAL := 151.2093;
+	wLatitude		: LREAL := -33.8688;
+	wHA				: LREAL;
+	wz				: LREAL;
+	wXhor 			: LREAL;
+	wYhor			: LREAL;
+	wZhor			: LREAL;
+	wAz				: LREAL;
+	wEl				: LREAL;
+	nUtcOffset		: INT;
+	wTempHour		: LREAL;
+	rPosition		: LREAL; // Wartość wypuszczania na silnik
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+// I. WYBÓR ŹRÓDŁA CZASU I OBLICZANIE JULIAN DAY
+// 1. Logika wyboru: AUTO (ntGetTime) vs MANUAL (HMI)
+		IF NOT GVL_VISU.bManualMode THEN
+			// --- TRYB AUTOMATYCZNY (Pobieranie czasu z systemu/PLC) ---
+			
+			ntGetTime(
+				NETID:= '172.18.232.161.1.1', 
+				START:= TRUE, 
+				TMOUT:= , 
+				BUSY=> , 
+				ERR=> , 
+				ERRID=> , 
+				TIMESTR=> stTime);
+				
+			// Przypisanie wartości ze Structa do zmiennych roboczych
+			wYear 	:= stTime.wYear;
+			wMonth 	:= stTime.wMonth;
+			wDay	:= stTime.wDay;
+			wHour	:= stTime.wHour;
+			wMinute	:= stTime.wMinute;
+			wSecond := stTime.wSecond;
+			
+		ELSE
+			// --- TRYB MANUALNY (Pobieranie wartości wpisanych na HMI) ---
+			
+			// W trybie manualnym ignorujemy ntGetTime i przepisujemy wejścia ręczne
+			wYear 	:= GVL_VISU.wGVLManualYear;
+			wMonth 	:= GVL_VISU.wGVLManualMonth;
+			wDay	:= GVL_VISU.WGVLManualDay;
+			wHour	:= GVL_VISU.wGVLManualHour;
+			wMinute	:= GVL_VISU.wGVLManualMinute;
+			wSecond := GVL_VISU.WGVLManualSecond;
+			
+		END_IF
+
+// 2. Obliczanie Julian Day (Kod wspólny dla wszystkich trybów)
+// Obliczenie następuje na podstawie zmiennych ustawionych powyżej (wYear, wMonth itd.)
+		wJD := FLOOR(365.25 * (wYear + 4716.0)) 
+			+ FLOOR(30.6001 * (wMonth + 1.0))
+			+ 2.0 - FLOOR(wYear / 100.0)
+			+ FLOOR(FLOOR(wYear / 100.0) / 4.0)
+			+ wDay - 1524.5
+			+ (wHour + wMinute / 60.0 + wSecond / 3600) / 24;
+			
+// II. OBLICZANIE CZY MAMY CZAS LETNI CZY ZIMOWY
+	//1. Wyznaczanie pierwszej niedzieli kwietnia i października
+		CASE nVar OF
+			// Case 0 <- obliczamy który dzień kwietnia to pierwsza niedziela kwietnia
+			0:
+				IF nQ = 0 THEN  // ustawiamy pierwszy dzień tylko raz
+					nQ := 1;
+				END_IF
+				
+				nM := 4;		// bo kwiecień to 4. miesiąc
+				nK := WORD_TO_INT(wYear) MOD 100;
+				nJ := WORD_TO_INT(wYear) / 100;
+				nH := (nQ + (13 * (nM + 1)) / 5 + nK + (nK / 4) + (nJ / 4) + 5 * nJ) MOD 7;
+				
+				IF nH = 1 THEN
+					nVar := 10;
+				ELSE
+					nQ := nQ + 1;
+				END_IF
+			// Case 10 <- przypisujemy pierwszą niedziele do zmiennej nFirstSundayOfApril
+			10: 
+				nFirstSundayOfApril := nQ;
+				nQ := 0;
+				nVar := 20;
+			// Case 20 <- obliczamy który dzień października to pierwsza niedziela października
+			20:
+				IF nQ = 0 THEN  // ustawiamy pierwszy dzień tylko raz
+					nQ := 1;
+				END_IF
+				
+				nM := 10;		// bo październik to 10. miesiąc
+				nK := WORD_TO_INT(wYear) MOD 100;
+				nJ := WORD_TO_INT(wYear) / 100;
+				nH := (nQ + (13 * (nM + 1)) / 5 + nK + (nK / 4) + (nJ / 4) + 5 * nJ) MOD 7;
+				
+				IF nH = 1 THEN
+					nVar := 30;
+				ELSE
+					nQ := nQ + 1;
+				END_IF
+			//Case 30 <- Przypisujemy przypisujemy pierwszą niedziele do zmiennej nFirstSundayOfOctober
+			30:
+				nFirstSundayOfOctober := nQ;
+				bEnd := TRUE;
+		END_CASE
+	//2. Sprawdzamy czy w Sydney jest czas letni czy czas zimowy
+		
+		IF wMonth > 10 OR wMonth < 4 THEN							// Dni między 1.10 a 31.12 oraz 1.01 a 31.03
+			bSummerOrWinter := TRUE;			
+		ELSIF wMonth = 10 AND wDay >= nFirstSundayOfOctober THEN	// Dni między pierwszą niedzielą października a 31.10
+			bSummerOrWinter := TRUE;			
+		ELSIF wMonth = 4 AND wDay < nFirstSundayOfApril THEN		// Dni mSiędzy 1.04 a pierwszą niedzielą kwietnia
+			bSummerOrWinter := TRUE;
+		ELSE
+			bSummerOrWinter := FALSE;								// Wszystkie inne dni
+		END_IF
+		
+		// Ustawiam strefe czasową dla Sydney w zależności od czy mamy czas letni czy zimowy
+		IF bSummerOrWinter THEN
+			nUtcOffset := 11;
+		ELSE
+			nUtcOffset := 10;	
+		END_IF
+	
+// III. WLASCIWY ALGORYTM - OBLICZANIE AZYMUTU I ELEWACJI SLONCA
+		// Poprawka dla ujemnej godziny UTC
+		wTempHour := wHour - INT_TO_REAL(nUtcOffset);
+		IF wTempHour < 0.0 THEN
+			// Cofnięcie do poprzedniego dnia Julianskiego
+			wJD := wJD - 1.0; 
+			// Skorygowanie godziny (dodanie 24 godzin)
+			wTempHour := wTempHour + 24.0; 
+		END_IF
+		
+		wUTH 	:= wTempHour + wMinute/60.0 + wSecond / 3600; 	// Odejmuję offset
+		wGMST0 	:= LMOD(wL + 180, 360.0) / 15;
+
+		wd 		:= wJD - 2451543.5;
+		ww 		:= 282.9404 + 4.70935E-5 * wd;
+		we 		:= 0.016709 - 1.151E-9 * wd;
+		wM 		:= LMOD(356.0470 + 0.9856002585 * wd, 360.0);
+		wL 		:= ww + wM;
+		wOblecl := 23.4393 - 3.563E-7 * wd;
+		
+		wE_1 	:= wM + (180 / PI) * we * SIN(wM * (PI / 180)) * (1 + we * COS(wM * (PI / 180)));
+		wx 		:= COS(wE_1 * (PI / 180)) - we;
+		wy 		:= SIN(wE_1 * (PI / 180)) * SQRT(1 - (we*we));
+		wR 		:= SQRT(EXPT(wx, 2) + EXPT(wy, 2));						
+		fb_ATAN2_CALC(x := wx, y := wY);
+		wV		:= fb_ATAN2_CALC.rRESULT * (180 / PI);						
+		wLon 	:= wv + ww;
+		
+		wXeclip := wr * COS(wLon * (PI / 180));
+		wYeclip := wr * SIN(wLon * (PI / 180));
+		wZeclip := 0;
+		
+		wXequat := wXeclip;
+		wYequat := wYeclip * COS(wOblecl * (PI / 180)) + wZeclip * SIN(wOblecl * (PI / 180));
+		wZequat := wYeclip * SIN(23.4406 * (PI / 180)) + wZeclip * COS(wOblecl * (PI / 180));
+		
+		wR 		:= SQRT(EXPT(wXequat, 2) + EXPT(wYequat, 2) + EXPT(wZequat, 2)) - (wAlt / 149598000.0);
+		fb_ATAN2_CALC(x := wXequat, y := wYequat);
+		wRa 	:= fb_ATAN2_CALC.rRESULT * (180 / PI);	
+		wDelta 	:= ASIN(wZequat / wR) * (180 / PI);
+		
+		wUTH 	:= wHour - INT_TO_REAL(nUtcOffset) + wMinute/60.0 + wSecond / 3600; 	// Odejmuję offset
+		wGMST0 	:= LMOD(wL + 180, 360.0) / 15;
+		wSIDTIME := wGMST0 + wUTH + wLongitude / 15;
+		wHA 	:= (wSIDTIME * 15 - wRA);
+		wx 		:= COS(wHA * (PI / 180)) * COS(wDelta * (PI / 180));
+		wy 		:= SIN(wHA * (PI / 180)) * COS(wDelta * (PI / 180));
+		wz		:= SIN(wDelta * (PI / 180));
+		
+		wXhor 	:= wx * COS((90 - wLatitude) * (PI / 180)) - wz * SIN((90 - wLatitude) * (PI / 180));
+		wYhor 	:= wy;
+		wZhor 	:= wx * SIN((90 - wLatitude) * (PI / 180)) + wz * COS((90 - wLatitude) * (PI / 180));
+		
+		fb_ATAN2_CALC(x := wXhor, y := wYhor);
+		wAz := fb_ATAN2_CALC.rRESULT * (180 / PI) + 180;
+		wEl := ASIN(wZhor) * (180 / PI);
+	
+		rPosition := wAz; //Wartość kątu położenia dla silnika
+		GVL_POSITION.rPositionSydney := rPosition;
+		GVL_POSITION.rElevationSydney := wEl;]]></ST>
+    </Implementation>
+    <LineIds Name="fb_Sydney">
+      <LineId Id="1012" Count="1" />
+      <LineId Id="1015" Count="40" />
+      <LineId Id="888" Count="123" />
+      <LineId Id="604" Count="0" />
+      <LineId Id="1140" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

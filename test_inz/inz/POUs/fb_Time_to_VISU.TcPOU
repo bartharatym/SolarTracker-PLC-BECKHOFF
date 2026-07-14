@@ -1,0 +1,150 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="fb_Time_to_VISU" Id="{903f9bd7-0780-4a06-86cb-f90f4f0efafb}" SpecialFunc="None">
+    <Declaration><![CDATA[(*****************************************************************************************************************************)
+(*													fb_DateEntry v1.0														 	*)
+(*													  25.11.2025															 	*)
+(* Blok funkcyjny odpowiada za konwersje zmiennej typu STRUCT na jeden string, który będzie wyświetlany w wizualizacji			*)
+(*  Autor: Bartosz Haratym	 																								 	*)
+(*___________________________________________________________________________________________________________________________	*)
+FUNCTION_BLOCK fb_Time_to_VISU
+VAR_INPUT
+END_VAR
+VAR_OUTPUT
+END_VAR
+VAR
+    // Blok pobierania czasu
+    fbGetTime : NT_GetTime;
+    stTime    : TIMESTRUCT;
+
+    // Timer do odświeżania czasu co 1 sekundę
+    fbTimePulse : TON;
+
+    // Zmienne pomocnicze do formatowania
+    sHour   : STRING;
+    sMin    : STRING;
+    sSec    : STRING;
+
+    // FINALNA ZMIENNA DLA WIZUALIZACJI
+    sHmiTime : STRING; // np. '12:05:33'
+	
+	// Zmienne do obsługi daty
+    sDay      : STRING;
+    sMonth    : STRING;
+    sYear     : STRING;
+    sHmiDate  : STRING; // np. 24.11.2025
+	sFullDateTime: STRING(255);
+	
+	// Zmienne robocze (pośrednie)
+    wCurrentYear   : WORD;
+    wCurrentMonth  : WORD;
+    wCurrentDay    : WORD;
+    wCurrentHour   : WORD;
+    wCurrentMinute : WORD;
+    wCurrentSecond : WORD;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+// 1. WYBÓR ŹRÓDŁA DANYCH
+
+IF NOT GVL_VISU.bManualMode THEN
+    // --- TRYB AUTOMATYCZNY (SYSTEMOWY) ---
+    
+    // Timer do odświeżania
+    fbTimePulse(IN := NOT fbTimePulse.Q, PT := T#5MS);
+    
+    // Pobranie czasu z PLC
+    fbGetTime(
+        NETID   := '172.18.232.161.1.1',
+        START   := fbTimePulse.Q, 
+        TIMESTR => stTime
+    );
+    
+    // Przepisanie czasu systemowego do zmiennych roboczych
+    wCurrentYear   := stTime.wYear;
+    wCurrentMonth  := stTime.wMonth;
+    wCurrentDay    := stTime.wDay;
+    wCurrentHour   := stTime.wHour;
+    wCurrentMinute := stTime.wMinute;
+    wCurrentSecond := stTime.wSecond;
+
+ELSE
+    // --- TRYB MANUALNY (ZMIENNE GVL) ---
+    
+    // Przepisanie czasu z GVL do zmiennych roboczych
+    wCurrentYear   := GVL_VISU.wGVLManualYear;
+    wCurrentMonth  := GVL_VISU.wGVLManualMonth;
+    wCurrentDay    := GVL_VISU.WGVLManualDay;
+    wCurrentHour   := GVL_VISU.wGVLManualHour;
+    wCurrentMinute := GVL_VISU.wGVLManualMinute;
+    wCurrentSecond := GVL_VISU.WGVLManualSecond;
+    
+END_IF
+
+// =========================================================
+// 2. WSPÓLNE FORMATOWANIE (Dla obu trybów na raz!)
+// =========================================================
+// Teraz pracujemy na zmiennych wCurrent..., nie ważne skąd przyszły
+
+// --- GODZINY ---
+sHour := WORD_TO_STRING(wCurrentHour);
+IF wCurrentHour < 10 THEN
+    sHour := CONCAT('0', sHour);
+END_IF
+
+// --- MINUTY ---
+sMin := WORD_TO_STRING(wCurrentMinute);
+IF wCurrentMinute < 10 THEN
+    sMin := CONCAT('0', sMin);
+END_IF
+
+// --- SEKUNDY ---
+sSec := WORD_TO_STRING(wCurrentSecond);
+IF wCurrentSecond < 10 THEN
+    sSec := CONCAT('0', sSec);
+END_IF
+
+// --- DZIEŃ ---
+sDay := WORD_TO_STRING(wCurrentDay);
+IF wCurrentDay < 10 THEN
+    sDay := CONCAT('0', sDay);
+END_IF
+
+// --- MIESIĄC ---
+sMonth := WORD_TO_STRING(wCurrentMonth);
+IF wCurrentMonth < 10 THEN
+    sMonth := CONCAT('0', sMonth);
+END_IF
+
+// --- ROK ---
+sYear := WORD_TO_STRING(wCurrentYear);
+
+
+// =========================================================
+// 3. SKLEJANIE STRINGÓW
+// =========================================================
+
+// Czas: GG:MM:SS
+sHmiTime := CONCAT(sHour, ':');
+sHmiTime := CONCAT(sHmiTime, sMin);
+sHmiTime := CONCAT(sHmiTime, ':');
+sHmiTime := CONCAT(sHmiTime, sSec);
+
+// Data: DD.MM.YYYY
+sHmiDate := CONCAT(sDay, '.');
+sHmiDate := CONCAT(sHmiDate, sMonth);
+sHmiDate := CONCAT(sHmiDate, '.');
+sHmiDate := CONCAT(sHmiDate, sYear);
+
+// Pełna Data i Czas
+sFullDateTime := CONCAT(sHmiDate, ' ');
+sFullDateTime := CONCAT(sFullDateTime, sHmiTime);]]></ST>
+    </Implementation>
+    <LineIds Name="fb_Time_to_VISU">
+      <LineId Id="220" Count="1" />
+      <LineId Id="223" Count="91" />
+      <LineId Id="126" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,127 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="fb_CitySelect" Id="{b22bb930-64c6-43e6-94b2-7871dbc4859a}" SpecialFunc="None">
+    <Declaration><![CDATA[(*****************************************************************************************************************************)
+(*													fb_CitySelect v1.0														 	*)
+(*													  10.11.2025															 	*)
+(*  Blok funkcyjny uniemożliwia zmianę lokalizacji na wizualizacji w trakcie pracy napędu oraz w sytuacji,						*)
+(*	gdy poprzedni wybór nie został odznaczony.																					*)
+(*  Autor: Bartosz Haratym	 																								 	*)
+(*___________________________________________________________________________________________________________________________	*)
+FUNCTION_BLOCK fb_CitySelect
+VAR_INPUT
+END_VAR
+VAR_OUTPUT
+	rPositionCitySelect: LREAL;
+END_VAR
+VAR
+	bSelectAncorage: BOOL;
+	bSelectQuito: BOOL;
+	bSelectSydney: BOOL;
+	bSelectWarsaw: BOOL;
+	
+	// Deklaracja triggerów 
+    rtClickSydney    : R_TRIG;
+    rtClickAnchorage : R_TRIG;
+    rtClickQuito     : R_TRIG;
+    rtClickWarsaw    : R_TRIG;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// 1. Reakcja na wybór miasta
+rtClickAnchorage(CLK := bSelectAncorage);
+rtClickQuito(CLK := bSelectQuito);
+rtClickSydney(CLK := bSelectSydney);
+rtClickWarsaw(CLK := bSelectWarsaw);
+
+// 2. Logika BLOKADY (Z uwzględnieniem ruchu silnika)
+
+// --- Obsługa ANCHORAGE ---
+IF rtClickAnchorage.Q THEN
+    // Warunek 1: Czy silnik się rusza?
+    IF GVL_IO.Axis1.NcToPlc.AxisState = 3  OR GVL_IO.Axis1.NcToPlc.AxisState = 4 THEN
+        bSelectAncorage := FALSE; // ODRZUĆ: Silnik w ruchu -> wyłącz przycisk
+		GVL_VISU.bGVLSelectAnchorage := FALSE;
+    // Warunek 2: Czy inne miasta są aktywne?
+    ELSIF bSelectQuito OR bSelectSydney OR bSelectWarsaw THEN
+        bSelectAncorage := FALSE; // ODRZUĆ: Inne miasto wybrane
+		GVL_VISU.bGVLSelectAnchorage := FALSE;
+    END_IF
+END_IF
+
+// --- Obsługa QUITO ---
+IF rtClickQuito.Q THEN
+    IF GVL_IO.Axis1.NcToPlc.AxisState = 3  OR GVL_IO.Axis1.NcToPlc.AxisState = 4 THEN
+        bSelectQuito := FALSE; // ODRZUĆ
+		GVL_VISU.bGVLSelectQuito := FALSE;
+    ELSIF bSelectAncorage OR bSelectSydney OR bSelectWarsaw THEN
+        bSelectQuito := FALSE; // ODRZUĆ
+		GVL_VISU.bGVLSelectQuito := FALSE;
+    END_IF
+END_IF
+
+// --- Obsługa SYDNEY ---
+IF rtClickSydney.Q THEN
+    IF GVL_IO.Axis1.NcToPlc.AxisState = 3  OR GVL_IO.Axis1.NcToPlc.AxisState = 4 THEN
+        bSelectSydney := FALSE; // ODRZUĆ
+		GVL_VISU.bGVLSelectSydney := FALSE;
+    ELSIF bSelectAncorage OR bSelectQuito OR bSelectWarsaw THEN
+        bSelectSydney := FALSE; // ODRZUĆ
+		GVL_VISU.bGVLSelectSydney := FALSE;
+    END_IF
+END_IF
+
+// --- Obsługa WARSAW ---
+IF rtClickWarsaw.Q THEN
+    IF GVL_IO.Axis1.NcToPlc.AxisState = 3  OR GVL_IO.Axis1.NcToPlc.AxisState = 4  THEN
+        bSelectWarsaw := FALSE; // ODRZUĆ
+		GVL_VISU.bGVLSelectWarsaw := FALSE;
+    ELSIF bSelectAncorage OR bSelectQuito OR bSelectSydney THEN
+        bSelectWarsaw := FALSE; // ODRZUĆ
+		GVL_VISU.bGVLSelectWarsaw := FALSE;
+    END_IF
+END_IF
+
+// 3. Przypisanie pozycji (Bez zmian)
+IF bSelectAncorage THEN
+    rPositionCitySelect := GVL_POSITION.rPositionAncorage;
+ELSIF bSelectQuito THEN
+    rPositionCitySelect := GVL_POSITION.rPositionQuito;
+ELSIF bSelectSydney THEN
+    rPositionCitySelect := GVL_POSITION.rPositionSydney;
+ELSIF bSelectWarsaw THEN
+    rPositionCitySelect := GVL_POSITION.rPositionWarsaw;
+ELSE
+    rPositionCitySelect := 0.0;
+END_IF
+
+GVL_VISU.bGVLSelectAnchorage := bSelectAncorage;
+GVL_VISU.bGVLSelectQuito := bSelectQuito;
+GVL_VISU.bGVLSelectSydney := bSelectSydney;
+GVL_VISU.bGVLSelectWarsaw := bSelectWarsaw;]]></ST>
+    </Implementation>
+    <LineIds Name="fb_CitySelect">
+      <LineId Id="378" Count="12" />
+      <LineId Id="453" Count="0" />
+      <LineId Id="391" Count="2" />
+      <LineId Id="454" Count="0" />
+      <LineId Id="394" Count="6" />
+      <LineId Id="455" Count="0" />
+      <LineId Id="401" Count="1" />
+      <LineId Id="456" Count="0" />
+      <LineId Id="403" Count="6" />
+      <LineId Id="457" Count="0" />
+      <LineId Id="410" Count="1" />
+      <LineId Id="458" Count="0" />
+      <LineId Id="412" Count="6" />
+      <LineId Id="459" Count="0" />
+      <LineId Id="419" Count="1" />
+      <LineId Id="460" Count="0" />
+      <LineId Id="421" Count="13" />
+      <LineId Id="52" Count="0" />
+      <LineId Id="462" Count="0" />
+      <LineId Id="461" Count="0" />
+      <LineId Id="463" Count="2" />
+    </LineIds>
+  </POU>
+</TcPlcObject>
